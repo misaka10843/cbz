@@ -141,3 +141,50 @@ Install optional AVIF/JPEG XL plugins with `pip install '.[pillow]'`.
 
 The reader, CLI, CBZ/CBR/PDF import and their dependencies are excluded.
 Test images are retained as regression fixtures.
+
+## Optional image compression
+
+Image encoding is separate from ZIP `compression`. By default, image bytes are
+stored unchanged. Both `pack()` and `save()` accept these keyword-only options:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `image_format` | `None` | Keep originals, or encode as `"webp"` / `"avif"` (case insensitive). |
+| `lossless` | `False` | Preserve decoded 8-bit RGB/RGBA pixels when `True`. |
+| `quality` | `80` | Integer 0–100. Higher means better lossy quality, usually larger files. |
+
+```python
+# WebP lossy
+comic.save("comic-webp.cbz", image_format="webp", quality=80)
+
+# WebP lossless
+comic.save("comic-webp-lossless.cbz", image_format="webp", lossless=True)
+
+# AVIF lossy
+content = comic.pack(image_format="avif", quality=60)
+
+# AVIF lossless (requires the optional encoder below)
+comic.save("comic-avif-lossless.cbz", image_format="avif", lossless=True)
+```
+
+WebP requires a Pillow build with WebP support. AVIF lossy requires Pillow with
+AVIF support or `pip install pillow-avif-plugin`. For genuine AVIF lossless:
+
+```shell
+pip install ".[avif-lossless]"
+```
+
+AVIF lossless uses imagecodecs and NumPy with pixel equality verification;
+Pillow quality 100 alone does not guarantee an RGB pixel-perfect round trip.
+`quality` is ignored for AVIF lossless; for WebP lossless it controls compression
+effort, not pixel fidelity. Lossless refers to the decoded pixels, not the
+original JPEG/PNG file bytes. AVIF lossless currently rejects embedded ICC/EXIF
+metadata rather than dropping it; use WebP lossless for those images. Other
+transcoding preserves ICC/EXIF/XMP where supported by Pillow. Animation and
+multi-frame pages are rejected rather than reduced to a single frame.
+
+Original page objects and their order are unchanged. Output filenames acquire
+the correct suffix, and ComicInfo.xml sizes/dimensions match the encoded images.
+With `rename=False`, duplicate names after conversion raise an error. `save()`
+buffers one encoded page at a time; encoding errors may leave a partial file.
+AVIF/WebP display requires support in the comic reader you use.

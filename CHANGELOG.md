@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Optional WebP/AVIF output encoding with lossless/lossy selection and quality.
+- Streaming image conversion without mutating source pages; updated XML metadata.
+- Optional imagecodecs backend for verified pixel-lossless AVIF.
+
 ## Fork 3.3.7.post1 - 2026-12-08
 
 - Merge upstream through 5ae0892 while retaining the creation-only API.

@@ -11,6 +11,7 @@ from cbz.constants import XML_NAME, COMIC_FIELDS, PAGE_FIELDS
 from cbz.models import ComicModel
 from cbz.page import PageInfo
 from cbz.utils import repr_attr
+from cbz.encoding import validate_encoding, encode_image
 
 
 class ComicInfo(ComicModel):
@@ -97,54 +98,75 @@ class ComicInfo(ComicModel):
         })
         return comic_info
 
-    def pack(self, rename: bool = True, compression: int = zipfile.ZIP_STORED) -> bytes:
-        """Pack the comic into CBZ format (ZIP archive).
-
-        Args:
-            rename: If True, rename pages to sequential format (page-001.jpg).
-            compression: ZIP compression method (default: ZIP_STORED).
-
-        Returns:
-            Binary data of the CBZ file.
-        """
-        buf = BytesIO()
-        with zipfile.ZipFile(buf, "w", compression) as zf:
-            # Write XML metadata
-            xml_content = xmltodict.unparse({"ComicInfo": self.get_info()}, pretty=True)
-            zf.writestr(XML_NAME, xml_content.replace("></Page>", " />").encode("utf-8"))
-
-            # Write pages
-            for i, page in enumerate(self.pages):
+    def _output_names(self, rename, image_format):
+        names = []
+        for i, page in enumerate(self.pages):
+            suffix = '.' + image_format if image_format else page.suffix
+            if rename or not page.name:
+                name = f"page-{i + 1:03d}{suffix}"
+            elif image_format:
+                name = str(Path(page.name).with_suffix(suffix))
+            else:
                 name = page.name
-                if not name or rename:
-                    name = f"page-{i + 1:03d}{page.suffix}"
-                zf.writestr(name, page.content)
+            names.append(name)
+        if image_format and len(set(names + [XML_NAME])) != len(names) + 1:
+            raise ValueError('Image conversion would create duplicate archive names; use rename=True')
+        return names
 
-        data = buf.getvalue()
-        buf.close()
-        return data
+    def _write_archive(self, archive, names, image_format, lossless, quality):
+        info = self.get_info()
+        if image_format is None:
+            self._write_info(archive, info)
+        total_size = 0
+        for i, (name, page) in enumerate(zip(names, self.pages)):
+            content = page.content
+            if image_format:
+                content, width, height = encode_image(content, image_format, lossless, quality)
+                page_info = info['Pages']['Page'][i]
+                page_info.update({'@ImageSize': len(content), '@ImageWidth': width,
+                                  '@ImageHeight': height})
+            archive.writestr(name, content)
+            total_size += len(content)
+        if image_format:
+            info['FileSize'] = total_size
+            self._write_info(archive, info)
+
+    @staticmethod
+    def _write_info(archive, info):
+        xml = xmltodict.unparse({'ComicInfo': info}, pretty=True)
+        archive.writestr(XML_NAME, xml.replace('></Page>', ' />').encode('utf-8'))
+
+    def pack(self, rename: bool = True, compression: int = zipfile.ZIP_STORED,
+             *, image_format: str = None, lossless: bool = False, quality: int = 80) -> bytes:
+        """Return CBZ bytes, optionally transcoding images to WebP or AVIF.
+
+        image_format: None (original bytes), "webp" or "avif".
+        lossless: Preserve decoded 8-bit RGB/RGBA pixels. Defaults to False.
+        quality: Integer 0-100 for lossy output; ignored for lossless AVIF.
+            For lossless WebP it controls compression effort, not pixel quality.
+        compression: ZIP compression, independent of image encoding.
+        Original pages are never modified. Multi-frame images are rejected when
+        transcoding. AVIF lossless requires the avif-lossless optional extra.
+        """
+        image_format = validate_encoding(image_format, lossless, quality)
+        names = self._output_names(rename, image_format)
+        with BytesIO() as buffer:
+            with zipfile.ZipFile(buffer, 'w', compression) as archive:
+                self._write_archive(archive, names, image_format, lossless, quality)
+            return buffer.getvalue()
 
     def save(self, path: Union[Path, str], rename: bool = True,
-             compression: int = zipfile.ZIP_STORED) -> None:
-        """Save the comic as a CBZ file directly to disk.
+             compression: int = zipfile.ZIP_STORED, *, image_format: str = None,
+             lossless: bool = False, quality: int = 80) -> None:
+        """Write CBZ directly to disk with the same encoding options as pack().
 
-        More memory-efficient than pack() for large comics since it
-        writes directly to the file without an intermediate buffer.
-
-        Args:
-            path: Destination file path for the .cbz file.
-            rename: If True, rename pages to sequential format (page-001.jpg).
-            compression: ZIP compression method (default: ZIP_STORED).
+        Only one encoded page is buffered at a time. Encoding failures may leave
+        a partial output file; the original pages are not changed.
         """
-        with zipfile.ZipFile(Path(path), "w", compression) as zf:
-            xml_content = xmltodict.unparse({"ComicInfo": self.get_info()}, pretty=True)
-            zf.writestr(XML_NAME, xml_content.replace("></Page>", " />").encode("utf-8"))
-
-            for i, page in enumerate(self.pages):
-                name = page.name
-                if not name or rename:
-                    name = f"page-{i + 1:03d}{page.suffix}"
-                zf.writestr(name, page.content)
+        image_format = validate_encoding(image_format, lossless, quality)
+        names = self._output_names(rename, image_format)
+        with zipfile.ZipFile(Path(path), 'w', compression) as archive:
+            self._write_archive(archive, names, image_format, lossless, quality)
 
     def __len__(self) -> int:
         """Number of pages in the comic."""
