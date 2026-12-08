@@ -35,7 +35,7 @@ from cbz.page import PageInfo
 PARENT = Path(__file__).parent
 
 if __name__ == '__main__':
-    paths = list(Path('path/to/your/images').iterdir())
+    paths = sorted(path for path in Path('path/to/your/images').iterdir() if path.is_file())
 
     # Load each page from the 'images' folder into a list of PageInfo objects
     pages = [
@@ -126,3 +126,18 @@ You can find a copy of the license in the LICENSE file in the root folder.
 * * * 
 
 © hyugogirubato 2024
+## Upstream synchronization
+
+Merged upstream through `5ae0892` (4.0.0), retaining this fork's creation-only
+API, Python 3.8 support, permissive metadata assignment, fractional comic
+numbers, legacy enum names, defaults and positional constructors. The upstream
+dataclass model migration is intentionally not adopted.
+
+`pack(rename=True, compression=zipfile.ZIP_STORED)` returns archive bytes.
+`save(path, rename=True, compression=zipfile.ZIP_STORED)` writes directly to disk.
+Use `zipfile.ZIP_DEFLATED` to enable compression. Comics support indexing,
+slicing and iteration. Invalid image data raises `cbz.InvalidImageError`.
+Install optional AVIF/JPEG XL plugins with `pip install '.[pillow]'`.
+
+The reader, CLI, CBZ/CBR/PDF import and their dependencies are excluded.
+Test images are retained as regression fixtures.

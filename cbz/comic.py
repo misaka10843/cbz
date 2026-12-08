@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from io import BytesIO
 from pathlib import Path
-from typing import Union, List
+from typing import Union, List, Iterator
 
 import xmltodict
 
@@ -97,39 +97,67 @@ class ComicInfo(ComicModel):
         })
         return comic_info
 
-    def pack(self, rename: bool = True) -> bytes:
-        """
-        Pack the comic information and pages into a CBZ file format.
+    def pack(self, rename: bool = True, compression: int = zipfile.ZIP_STORED) -> bytes:
+        """Pack the comic into CBZ format (ZIP archive).
 
         Args:
-            rename (bool): Whether to rename pages to a sequential format (e.g., 'page-001.jpg').
+            rename: If True, rename pages to sequential format (page-001.jpg).
+            compression: ZIP compression method (default: ZIP_STORED).
 
         Returns:
-            bytes: Bytes representing the packed CBZ file.
+            Binary data of the CBZ file.
         """
-        zip_buffer = BytesIO()
-        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_STORED) as zf:
-            content = xmltodict.unparse({'ComicInfo': self.get_info()}, pretty=True)
-            zf.writestr(
-                XML_NAME,
-                content.replace('></Page>', ' />').encode('utf-8')
-            )
+        buf = BytesIO()
+        with zipfile.ZipFile(buf, "w", compression) as zf:
+            # Write XML metadata
+            xml_content = xmltodict.unparse({"ComicInfo": self.get_info()}, pretty=True)
+            zf.writestr(XML_NAME, xml_content.replace("></Page>", " />").encode("utf-8"))
+
+            # Write pages
             for i, page in enumerate(self.pages):
                 name = page.name
                 if not name or rename:
-                    name = f'page-{i + 1:03d}{page.suffix}'
+                    name = f"page-{i + 1:03d}{page.suffix}"
                 zf.writestr(name, page.content)
 
-        packed = zip_buffer.getvalue()
-        zip_buffer.close()
-        return packed
+        data = buf.getvalue()
+        buf.close()
+        return data
 
-    def save(self, path: Union[Path, str]) -> None:
-        """
-        Save the comic book as a CBZ file to the specified path.
+    def save(self, path: Union[Path, str], rename: bool = True,
+             compression: int = zipfile.ZIP_STORED) -> None:
+        """Save the comic as a CBZ file directly to disk.
+
+        More memory-efficient than pack() for large comics since it
+        writes directly to the file without an intermediate buffer.
 
         Args:
-            path (Union[Path, str]): Path where the CBZ file will be saved.
+            path: Destination file path for the .cbz file.
+            rename: If True, rename pages to sequential format (page-001.jpg).
+            compression: ZIP compression method (default: ZIP_STORED).
         """
-        with Path(path).open(mode='wb') as f:
-            f.write(self.pack())
+        with zipfile.ZipFile(Path(path), "w", compression) as zf:
+            xml_content = xmltodict.unparse({"ComicInfo": self.get_info()}, pretty=True)
+            zf.writestr(XML_NAME, xml_content.replace("></Page>", " />").encode("utf-8"))
+
+            for i, page in enumerate(self.pages):
+                name = page.name
+                if not name or rename:
+                    name = f"page-{i + 1:03d}{page.suffix}"
+                zf.writestr(name, page.content)
+
+    def __len__(self) -> int:
+        """Number of pages in the comic."""
+        return len(self.pages)
+
+    def __getitem__(self, index):
+        """Access a page by index or slice."""
+        return self.pages[index]
+
+    def __iter__(self) -> Iterator[PageInfo]:
+        """Iterate over comic pages."""
+        return iter(self.pages)
+
+    def __contains__(self, page: PageInfo) -> bool:
+        """Check if a page belongs to the comic."""
+        return page in self.pages

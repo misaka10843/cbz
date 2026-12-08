@@ -189,3 +189,7 @@ PAGE_FIELDS = {
     'image_width': ('@ImageWidth', int),
     'image_height': ('@ImageHeight', int)
 }
+
+# Retain the legacy name alongside the upstream spelling.
+IMAGE_FORMATS = frozenset(IMAGE_FORMAT) | {".jxl", ".avif", ".tif"}
+IMAGE_FORMAT = IMAGE_FORMATS

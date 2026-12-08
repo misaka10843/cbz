@@ -7,6 +7,7 @@ from PIL import Image
 
 from cbz.constants import IMAGE_FORMAT
 from cbz.models import PageModel
+from cbz.exceptions import InvalidImageError
 
 
 class PageInfo(PageModel):
@@ -45,11 +46,19 @@ class PageInfo(PageModel):
         Args:
             value (bytes): The content of the page in bytes.
         """
-        with Image.open(BytesIO(value)) as f:
-            self.suffix = f'.{f.format.lower()}'
-            assert self.suffix in IMAGE_FORMAT, f'Unsupported image format: {self.suffix}'
-            self.image_width = int(f.width)
-            self.image_height = int(f.height)
+        try:
+            with Image.open(BytesIO(value)) as f:
+                suffix = f'.{f.format.lower()}'
+                if suffix not in IMAGE_FORMAT:
+                    raise InvalidImageError(f'Unsupported image format: {suffix}')
+                width, height = f.size
+        except InvalidImageError:
+            raise
+        except Exception as exc:
+            raise InvalidImageError(f'Unable to read image: {exc}') from exc
+        self.suffix = suffix
+        self.image_width = width
+        self.image_height = height
         self.image_size = len(value)
         self.__content = value
 
@@ -72,6 +81,8 @@ class PageInfo(PageModel):
             data = base64.b64decode(data)
         if not isinstance(data, bytes):
             raise ValueError(f'Expecting Bytes or Base64 input, got {data!r}')
+        if not data or data.isspace():
+            raise InvalidImageError('Empty or null image data')
         return cls(data, **kwargs)
 
     @classmethod
